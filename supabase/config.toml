@@ -1,0 +1,16 @@
+project_id = "ugxmnembtkyomminiwzs"
+
+[functions.sessao]
+verify_jwt = false
+
+[functions.cria-pix]
+verify_jwt = false
+
+[functions.verificar-pix]
+verify_jwt = false
+
+[functions.mp-webhook]
+verify_jwt = false
+
+[functions.assistir-transmissao]
+verify_jwt = false
