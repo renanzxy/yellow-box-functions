@@ -1,6 +1,6 @@
 // Yellow Box Esportes — unica porta de liberacao do video + trava de 1 tela simultanea.
-import { fail, handleOptions, json, readJson } from '../_shared/http.ts';
-import { insertRow, selectOne, updateRows } from '../_shared/db.ts';
+import { env, fail, handleOptions, json, readJson } from '../_shared/http.ts';
+import { insertRow, selectOne } from '../_shared/db.ts';
 import { bearerToken, verifySession } from '../_shared/auth.ts';
 import { freeTicketId, mpPayment, type Ticket } from '../_shared/credit.ts';
 import { resolveStream, type Game } from '../_shared/iptv.ts';
@@ -9,6 +9,21 @@ interface UserRow {
   id: number;
   email: string;
   active_device_id?: string | null;
+}
+
+async function setActiveDevice(email: string, deviceId: string) {
+  const url = `${env('SUPABASE_URL')}/rest/v1/usuarios?email=eq.${encodeURIComponent(email)}`;
+  const key = env('SUPABASE_SERVICE_ROLE_KEY');
+  await fetch(url, {
+    method: 'PATCH',
+    headers: {
+      'Content-Type': 'application/json',
+      apikey: key,
+      Authorization: `Bearer ${key}`,
+      Prefer: 'return=minimal',
+    },
+    body: JSON.stringify({ active_device_id: deviceId }),
+  });
 }
 
 Deno.serve(async (req: Request) => {
@@ -24,7 +39,6 @@ Deno.serve(async (req: Request) => {
   const deviceId = String(body.device_id || '').trim();
 
   try {
-    // Modo heartbeat: verifica se esta aba ainda e a unica tela ativa da conta
     if (body.check_only) {
       if (!deviceId) return fail(400, 'Dispositivo nao identificado.');
       const user = await selectOne<UserRow>('usuarios', `email=eq.${encodeURIComponent(session.email)}&limit=1`);
@@ -74,11 +88,8 @@ Deno.serve(async (req: Request) => {
     const resolved = await resolveStream(game);
     if (!resolved) return fail(404, 'Transmissao ainda nao informada para esta partida.');
 
-    // Registra este dispositivo como a tela ativa (derrubando qualquer outro aparelho anterior)
     if (deviceId) {
-      await updateRows('usuarios', `email=eq.${encodeURIComponent(session.email)}`, {
-        active_device_id: deviceId,
-      });
+      await setActiveDevice(session.email, deviceId);
     }
 
     return json({
