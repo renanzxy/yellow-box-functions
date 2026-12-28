@@ -197,8 +197,52 @@ export async function resolveCandidates(game: Game): Promise<{ ids: number[]; di
   const streams = await getLiveStreams();
   const ids: number[] = [];
   let via: ResolvedStream['via'] | null = null;
+  let directUrl: string | null = null;
 
-  if (sides) {
+  // 1. Prioridade maxima: canal ou URL definidos no jogo (admin ou liga) — nao precisa baixar EPG pesado
+  if (game.stream_url) {
+    const raw = game.stream_url.trim();
+    const { base, username, password } = provider();
+    let handledAsUrl = false;
+    try {
+      const u = new URL(raw);
+      const m = new RegExp(`^/live/${username}/${password}/(\\d+)\\.(?:m3u8|ts)$`).exec(u.pathname);
+      if (u.hostname === base.hostname && m) {
+        const id = Number(m[1]);
+        if (!ids.includes(id)) {
+          ids.push(id);
+          via = 'override';
+        }
+        handledAsUrl = true;
+      } else if ((u.protocol === 'https:' || u.protocol === 'http:') && !u.username && !u.password) {
+        directUrl = raw;
+        via = 'override';
+        handledAsUrl = true;
+      }
+    } catch {
+      // Trata como nome de canal (ex: "Disney", "ESPN", "Premiere")
+    }
+
+    if (!handledAsUrl && raw.length >= 2) {
+      const wanted = normalize(raw);
+      const matchingChannels = streams
+        .filter((s) => isPlayableChannel(s) && normalize(s.name).includes(wanted))
+        .sort((a, b) =>
+          (SPORTS_CATEGORIES.has(Number(b.category_id)) ? 1 : 0) - (SPORTS_CATEGORIES.has(Number(a.category_id)) ? 1 : 0) ||
+          quality(b) - quality(a) ||
+          a.name.localeCompare(b.name),
+        );
+      for (const ch of matchingChannels.slice(0, 8)) {
+        if (!ids.includes(ch.stream_id)) {
+          ids.push(ch.stream_id);
+          via = 'override';
+        }
+      }
+    }
+  }
+
+  // 2. Fallback automatico via EPG e Jogos do Dia (apenas se o jogo nao tiver canal definido)
+  if (!ids.length && !directUrl && sides) {
     try {
       const programmes = await getEpg();
       const SLACK = 3 * 3600 * 1000;
@@ -245,48 +289,6 @@ export async function resolveCandidates(game: Game): Promise<{ ids: number[]; di
         ids.push(s.stream_id);
         via = via ?? 'jogos_do_dia';
         if (ids.length >= 8) break;
-      }
-    }
-  }
-
-  let directUrl: string | null = null;
-  if (game.stream_url) {
-    const raw = game.stream_url.trim();
-    const { base, username, password } = provider();
-    let handledAsUrl = false;
-    try {
-      const u = new URL(raw);
-      const m = new RegExp(`^/live/${username}/${password}/(\\d+)\\.(?:m3u8|ts)$`).exec(u.pathname);
-      if (u.hostname === base.hostname && m) {
-        const id = Number(m[1]);
-        if (!ids.includes(id)) {
-          ids.unshift(id);
-          via = 'override';
-        }
-        handledAsUrl = true;
-      } else if ((u.protocol === 'https:' || u.protocol === 'http:') && !u.username && !u.password) {
-        directUrl = raw;
-        via = via ?? 'override';
-        handledAsUrl = true;
-      }
-    } catch {
-      // Nao e URL: trata abaixo como nome de canal
-    }
-
-    if (!handledAsUrl && raw.length >= 2) {
-      const wanted = normalize(raw);
-      const matchingChannels = streams
-        .filter((s) => isPlayableChannel(s) && normalize(s.name).includes(wanted))
-        .sort((a, b) =>
-          (SPORTS_CATEGORIES.has(Number(b.category_id)) ? 1 : 0) - (SPORTS_CATEGORIES.has(Number(a.category_id)) ? 1 : 0) ||
-          quality(b) - quality(a) ||
-          a.name.localeCompare(b.name),
-        );
-      for (const ch of matchingChannels.slice(0, 12)) {
-        if (!ids.includes(ch.stream_id)) {
-          ids.push(ch.stream_id);
-          via = via ?? 'override';
-        }
       }
     }
   }
