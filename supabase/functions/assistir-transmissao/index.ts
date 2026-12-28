@@ -1,24 +1,42 @@
-// Yellow Box Esportes — unica porta de liberacao do video: ingresso valido + canal exato da partida.
+// Yellow Box Esportes — unica porta de liberacao do video + trava de 1 tela simultanea.
 import { fail, handleOptions, json, readJson } from '../_shared/http.ts';
-import { insertRow, selectOne } from '../_shared/db.ts';
+import { insertRow, selectOne, updateRows } from '../_shared/db.ts';
 import { bearerToken, verifySession } from '../_shared/auth.ts';
 import { freeTicketId, mpPayment, type Ticket } from '../_shared/credit.ts';
 import { resolveStream, type Game } from '../_shared/iptv.ts';
+
+interface UserRow {
+  id: number;
+  email: string;
+  active_device_id?: string | null;
+}
 
 Deno.serve(async (req: Request) => {
   const preflight = handleOptions(req);
   if (preflight) return preflight;
   if (req.method !== 'POST') return fail(405, 'Metodo nao permitido');
 
-  const body = await readJson<{ game_id?: number; session_token?: string }>(req);
+  const body = await readJson<{ game_id?: number; session_token?: string; device_id?: string; check_only?: boolean }>(req);
   if (!body) return fail(400, 'JSON invalido');
   const session = await verifySession(bearerToken(req) || body.session_token);
   if (!session) return fail(401, 'Sessao invalida ou expirada. Entre novamente.');
 
-  const gameId = Number(body.game_id);
-  if (!Number.isInteger(gameId) || gameId <= 0) return fail(400, 'Partida invalida');
+  const deviceId = String(body.device_id || '').trim();
 
   try {
+    // Modo heartbeat: verifica se esta aba ainda e a unica tela ativa da conta
+    if (body.check_only) {
+      if (!deviceId) return fail(400, 'Dispositivo nao identificado.');
+      const user = await selectOne<UserRow>('usuarios', `email=eq.${encodeURIComponent(session.email)}&limit=1`);
+      if (!user || (user.active_device_id && user.active_device_id !== deviceId)) {
+        return fail(409, 'Sua conta foi conectada em outro dispositivo. Apenas 1 tela simultanea e permitida.');
+      }
+      return json({ ok: true });
+    }
+
+    const gameId = Number(body.game_id);
+    if (!Number.isInteger(gameId) || gameId <= 0) return fail(400, 'Partida invalida');
+
     const game = await selectOne<Game>('jogos', `id=eq.${gameId}`);
     if (!game) return fail(404, 'Partida nao encontrada');
     const nowIso = new Date().toISOString();
@@ -55,6 +73,13 @@ Deno.serve(async (req: Request) => {
 
     const resolved = await resolveStream(game);
     if (!resolved) return fail(404, 'Transmissao ainda nao informada para esta partida.');
+
+    // Registra este dispositivo como a tela ativa (derrubando qualquer outro aparelho anterior)
+    if (deviceId) {
+      await updateRows('usuarios', `email=eq.${encodeURIComponent(session.email)}`, {
+        active_device_id: deviceId,
+      });
+    }
 
     return json({
       playback_url: resolved.playback_url,
