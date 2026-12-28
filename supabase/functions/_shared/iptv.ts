@@ -201,7 +201,7 @@ export async function resolveCandidates(game: Game): Promise<{ ids: number[]; di
 
   // 1. Prioridade maxima: canal ou URL definidos no jogo (admin ou liga) — nao precisa baixar EPG pesado
   if (game.stream_url) {
-    const raw = game.stream_url.trim();
+   const raw = game.stream_url.trim().replace(/^canal:\/\//i, '');
     const { base, username, password } = provider();
     let handledAsUrl = false;
     try {
