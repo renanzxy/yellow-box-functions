@@ -262,6 +262,7 @@ export async function resolveCandidates(game: Game): Promise<{ ids: number[]; di
   if (game.stream_url) {
     const raw = game.stream_url.trim();
     const { base, username, password } = provider();
+    let handledAsUrl = false;
     try {
       const u = new URL(raw);
       const m = new RegExp(`^/live/${username}/${password}/(\\d+)\\.(?:m3u8|ts)$`).exec(u.pathname);
@@ -271,16 +272,36 @@ export async function resolveCandidates(game: Game): Promise<{ ids: number[]; di
           ids.unshift(id);
           via = 'override';
         }
+        handledAsUrl = true;
       } else if ((u.protocol === 'https:' || u.protocol === 'http:') && !u.username && !u.password) {
         directUrl = raw;
         via = via ?? 'override';
+        handledAsUrl = true;
       }
     } catch {
-      // URL de override invalida e ignorada; os electricos de EPG seguem valendo.
+      // Nao e URL: trata abaixo como nome de canal (ex: "ESPN", "SporTV 2", "Premiere")
+    }
+
+    if (!handledAsUrl && raw.length >= 2) {
+      const wanted = normalize(raw);
+      const matchingChannels = streams
+        .filter((s) => isPlayableChannel(s) && normalize(s.name).includes(wanted))
+        .sort((a, b) =>
+          (SPORTS_CATEGORIES.has(Number(b.category_id)) ? 1 : 0) - (SPORTS_CATEGORIES.has(Number(a.category_id)) ? 1 : 0) ||
+          quality(b) - quality(a) ||
+          a.name.localeCompare(b.name),
+        );
+      for (const ch of matchingChannels.slice(0, 4)) {
+        if (!ids.includes(ch.stream_id)) {
+          ids.push(ch.stream_id);
+          via = via ?? 'override';
+        }
+      }
     }
   }
 
   return { ids, directUrl, via };
+
 }
 
 // Converte /live/<user>/<pass>/<id>.m3u8 na URL assinada efemera do provedor, sem credenciais.
