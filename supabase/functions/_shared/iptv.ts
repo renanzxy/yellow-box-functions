@@ -344,7 +344,7 @@ export async function resolveStream(game: Game): Promise<ResolvedStream | null> 
 
   if (directUrl) {
     const yt = /(?:youtu\.be\/|youtube\.com\/(?:watch\?v=|embed\/|live\/|shorts\/))([^&?/\s]+)/.exec(directUrl)?.[1];
-    if (yt) return { playback_url: `https://youtube.com{yt}?autoplay=1`, channel_name: 'YouTube', via: 'youtube' };
+        if (yt) return { playback_url: 'https://youtube.com' + yt + '?autoplay=1', channel_name: 'YouTube', via: 'youtube' };
     return { playback_url: directUrl, channel_name: 'Transmissao externa', via: 'override' };
   }
   return null;
