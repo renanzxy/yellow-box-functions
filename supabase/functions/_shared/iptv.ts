@@ -1,6 +1,3 @@
-// Yellow Box Esportes — resolucao automatica partida -> canal HLS no provedor IPTV.
-// Nenhuma credencial do provedor sai da Edge Function: o navegador recebe apenas
-// a URL HLS assinada (_edge/...?lvtoken=...) devolvida pelo proprio provedor.
 import { env } from './http.ts';
 
 export interface Game {
@@ -52,7 +49,7 @@ function decodeEntities(text: string): string {
   return text
     .replace(/&amp;/g, '&')
     .replace(/&quot;/g, '"')
-    .replace(/&#39;|&apos;/g, "'")
+    .replace(/'|&apos;/g, "'")
     .replace(/&lt;/g, '<')
     .replace(/&gt;/g, '>')
     .replace(/&#(\d+);/g, (_, code: string) => String.fromCharCode(Number(code)));
@@ -138,7 +135,6 @@ async function getEpg(): Promise<Programme[]> {
   return programmes;
 }
 
-// Horarios do site estao em America/Sao_Paulo (UTC-3, sem DST desde 2019).
 function kickoffUtc(game: Game): { ms: number; hhmm: string } {
   const time = /^(\d{1,2}):(\d{2})/.exec(game.time || '') ?? ['', '20', '00'];
   const hh = Number(time[1]);
@@ -195,8 +191,6 @@ function bestForEpgChannel(streams: LiveStream[], channelId: string): LiveStream
 function isReplay(title: string): boolean {
   return /\b(vt\s*-|retrospectiva|resumo|replay|melhores momentos)\b/i.test(title);
 }
-
-// Retorna candidatos em ordem de confianca: guia EPG -> fluxo por partida -> override do admin.
 export async function resolveCandidates(game: Game): Promise<{ ids: number[]; directUrl: string | null; via: ResolvedStream['via'] | null }> {
   const sides = sidesOf(game.title);
   const kickoff = kickoffUtc(game);
@@ -207,9 +201,6 @@ export async function resolveCandidates(game: Game): Promise<{ ids: number[]; di
   if (sides) {
     try {
       const programmes = await getEpg();
-      // Ate 3h do horario do site: casamento por tokens (nomes abreviados no guia).
-      // Ate 14h: somente titulo integral das duas equipes, cobrindo transmissoes
-      // em diferido do mesmo dia sem confundir com reruns de outras rodadas.
       const SLACK = 3 * 3600 * 1000;
       const WIDE = 14 * 3600 * 1000;
       const candidates = programmes
@@ -279,7 +270,7 @@ export async function resolveCandidates(game: Game): Promise<{ ids: number[]; di
         handledAsUrl = true;
       }
     } catch {
-      // Nao e URL: trata abaixo como nome de canal (ex: "ESPN", "SporTV 2", "Premiere")
+      // Nao e URL: trata abaixo como nome de canal
     }
 
     if (!handledAsUrl && raw.length >= 2) {
@@ -291,7 +282,7 @@ export async function resolveCandidates(game: Game): Promise<{ ids: number[]; di
           quality(b) - quality(a) ||
           a.name.localeCompare(b.name),
         );
-      for (const ch of matchingChannels.slice(0, 4)) {
+      for (const ch of matchingChannels.slice(0, 12)) {
         if (!ids.includes(ch.stream_id)) {
           ids.push(ch.stream_id);
           via = via ?? 'override';
@@ -301,10 +292,8 @@ export async function resolveCandidates(game: Game): Promise<{ ids: number[]; di
   }
 
   return { ids, directUrl, via };
-
 }
 
-// Converte /live/<user>/<pass>/<id>.m3u8 na URL assinada efemera do provedor, sem credenciais.
 export async function signedPlaybackUrl(streamId: number): Promise<{ url: string; channelName: string } | null> {
   const { base, username, password } = provider();
   const channelUrl = new URL(`/live/${encodeURIComponent(username)}/${encodeURIComponent(password)}/${streamId}.m3u8`, base);
@@ -355,7 +344,7 @@ export async function resolveStream(game: Game): Promise<ResolvedStream | null> 
 
   if (directUrl) {
     const yt = /(?:youtu\.be\/|youtube\.com\/(?:watch\?v=|embed\/|live\/|shorts\/))([^&?/\s]+)/.exec(directUrl)?.[1];
-    if (yt) return { playback_url: `https://www.youtube.com/embed/${yt}?autoplay=1`, channel_name: 'YouTube', via: 'youtube' };
+    if (yt) return { playback_url: `https://youtube.com{yt}?autoplay=1`, channel_name: 'YouTube', via: 'youtube' };
     return { playback_url: directUrl, channel_name: 'Transmissao externa', via: 'override' };
   }
   return null;
