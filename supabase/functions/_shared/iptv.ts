@@ -168,10 +168,10 @@ function kickoffUtc(game: Game): { ms: number; hhmm: string } {
 
 function quality(stream: LiveStream): number {
   if (/\u00b2/.test(stream.name)) return 0;
-  if (/FHD/i.test(stream.name)) return 4;
-  if (/HD/i.test(stream.name)) return 3;
-  if (/SD/i.test(stream.name)) return 2;
-  return 1;
+  if (/\bHD\b/i.test(stream.name) && !/FHD/i.test(stream.name)) return 4;
+  if (/\bSD\b/i.test(stream.name)) return 3;
+  if (/FHD/i.test(stream.name)) return 1;
+  return 2;
 }
 
 function isPlayableChannel(stream: LiveStream): boolean {
